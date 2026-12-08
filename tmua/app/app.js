@@ -154,25 +154,46 @@ function startSession(opts) {
   };
   saveSession(); location.hash = "#session";
 }
-function commitTime() {
+/* Time since the clock last moved on, charged to question `to` (default: the current one).
+   Nothing accrues while the session is paused. */
+function commitTime(to = session && session.cur) {
   if (!session) return;
   const now = Date.now();
-  session.times[session.cur] += (now - session.curSince) / 1000;
+  if (!session.pausedAt) session.times[to] += (now - session.curSince) / 1000;
   session.curSince = now;
 }
 function setCur(i) { if (!session || i === session.cur) return; commitTime(); session.cur = i; saveSession(); }
-function elapsed() { return (Date.now() - session.started) / 1000; }
+function curSec() { return session.times[session.cur] + (session.pausedAt ? 0 : (Date.now() - session.curSince) / 1000); }
+/* Answering question q ends q's clock; the next unanswered question's clock starts now. */
+function answerAndAdvance(q, letter) {
+  const s = session;
+  if (s.answers[q] === letter) { s.answers[q] = null; saveSession(); return; }  // tap again to clear: no clock change
+  commitTime(q);
+  s.answers[q] = letter;
+  const n = s.answers.length;
+  for (let k = 1; k <= n; k++) { const j = (q + k) % n; if (!s.answers[j]) { s.cur = j; break; } }
+  saveSession();
+}
+function pausedSoFar() { return (session.pausedSec || 0) + (session.pausedAt ? (Date.now() - session.pausedAt) / 1000 : 0); }
+function elapsed() { return (Date.now() - session.started) / 1000 - pausedSoFar(); }
 function remaining() { return session.limitSec - elapsed(); }
+function pause() { if (!session || session.pausedAt) return; commitTime(); session.pausedAt = Date.now(); saveSession(); }
+function resume() {
+  if (!session || !session.pausedAt) return;
+  const now = Date.now();
+  session.pausedSec = (session.pausedSec || 0) + (now - session.pausedAt) / 1000;
+  session.pausedAt = null; session.curSince = now; saveSession();
+}
 
 async function finishSession() {
   if (!session) return;
   commitTime();
+  const used = Math.min(session.limitSec || Infinity, elapsed()), pausedSec = Math.round(pausedSoFar());
   const s = session; session = null; saveSession();
-  const used = Math.min(s.limitSec || Infinity, (Date.now() - s.started) / 1000);
   const a = {
     id: uid("a"), kind: s.kind, paper: s.paper, qids: s.qids, mode: s.mode, date: today(), started: s.started,
     usedSec: Math.round(used), limitSec: s.limitSec, answers: s.answers, flags: s.flags,
-    times: s.mode === "timed" ? s.times.map(t => Math.round(t)) : null,
+    times: s.mode === "timed" ? s.times.map(t => Math.round(t)) : null, pausedSec,
   };
   a.total = a.answers.length;
   a.score = a.answers.filter((x, i) => x && x === correctAnswer(a, i)).length;
@@ -306,9 +327,15 @@ function viewSession() {
       <div><div class="clock ${timed && remaining() < 600 ? "low" : ""}" id="clock">${timed ? fmtClock(remaining()) : fmtClock(elapsed())}</div>
       <div class="pace" id="pace">${paceText()}</div></div>
       <div class="row" style="margin-left:auto">
+        ${timed ? `<button class="btn" data-act="${s.pausedAt ? "resume" : "pause"}">${s.pausedAt ? "▶ Resume" : "❚❚ Pause"}</button>` : ""}
         <button class="btn" data-act="abandon">${S.armed === "abandon" ? "Tap again to discard" : "Discard"}</button>
         <button class="btn primary" data-act="finish">${S.armed === "finish" ? "Tap again to mark" : "Finish & mark"}</button>
       </div></div>`;
+  if (timed && s.pausedAt) {
+    return `<h2>${isPaper ? paperName(s.paper) : `Practice set · ${s.qids.length} questions`} · paused</h2>${head}
+      <div class="card empty stack" style="align-items:center"><div>The clock is stopped. ${fmtClock(remaining())} left, on question ${s.cur + 1}.</div>
+        <button class="btn primary" data-act="resume">▶ Resume</button></div>`;
+  }
   if (isPaper) {
     const links = pdfLinks(s.paper);
     const rows = s.answers.map((ans, i) => `<div class="qrow ${i === s.cur ? "cur" : ""}">
@@ -320,7 +347,7 @@ function viewSession() {
     return `<div class="spread"><h2>${paperName(s.paper)} · ${timed ? "timed" : "entering answers"}</h2>
         <div class="row small"><a href="${esc(links.paper)}" target="_blank" rel="noopener">Open paper ↗</a></div></div>
       ${head}
-      <p class="small muted" style="margin:0">${timed ? "Tap a question number when you move on to it: the clock charges time to the highlighted question. ⚑ marks a guess or skip." : "Tap the answer you gave for each question. ⚑ marks ones you guessed."}</p>
+      <p class="small muted" style="margin:0">${timed ? "Each question's clock starts when you answer the one before (Q1's starts with the test). Skipping one? Tap the number of the question you move to. ⚑ marks a guess or skip." : "Tap the answer you gave for each question. ⚑ marks ones you guessed."}</p>
       <div class="sheet"><div class="sheet-head"><span>Question</span><span>Answer</span><span>Guess</span></div>${rows}</div>
       <div class="row"><button class="btn primary" data-act="finish">${S.armed === "finish" ? "Tap again to mark" : "Finish & mark"}</button></div>`;
   }
@@ -341,12 +368,12 @@ function viewSession() {
 function paceText() {
   if (!session) return "";
   const s = session, done = s.answers.filter(Boolean).length, n = s.answers.length;
-  const cur = s.times[s.cur] + (Date.now() - s.curSince) / 1000;
+  const cur = curSec();
   if (s.mode !== "timed") return `${done}/${n} entered`;
   const budget = s.limitSec / n;
   const target = Math.min(n, Math.floor(elapsed() / budget));
   const lag = target - done;
-  return `Q${s.cur + 1}: ${fmtClock(cur)}${cur > SLOW_SEC ? " · move on?" : ""} · ${done}/${n} answered${lag > 1 ? ` · ${lag} behind pace` : ""}`;
+  return `Q${s.cur + 1}: ${fmtClock(cur)}${cur > SLOW_SEC ? " · move on?" : ""} · ${done}/${n} answered${lag > 1 ? ` · ${lag} behind pace` : ""}${s.pausedAt ? " · paused" : ""}`;
 }
 
 function viewAttempt(id) {
@@ -374,7 +401,7 @@ function viewAttempt(id) {
   }
   return `<div class="spread"><h2>${title}</h2><span class="small muted">${fmtDay(a.date)} · ${a.mode}</span></div>
     <section class="card hero"><div><div class="big num">${a.score}<span class="muted" style="font-size:1.6rem">/${a.total}</span></div><div class="muted small">${Math.round(100 * a.score / a.total)}% correct</div></div>
-      <div class="stack small">${a.usedSec != null && a.mode === "timed" ? `<div>Time used: <b class="num">${fmtClock(a.usedSec)}</b> of ${fmtClock(a.limitSec)}</div>` : ""}
+      <div class="stack small">${a.usedSec != null && a.mode === "timed" ? `<div>Time used: <b class="num">${fmtClock(a.usedSec)}</b> of ${fmtClock(a.limitSec)}${a.pausedSec >= 60 ? ` <span class="muted">(paused ${Math.round(a.pausedSec / 60)} min)</span>` : ""}</div>` : ""}
       <div>${errs.length} added to the error log</div>${a.kind === "paper" ? `<a href="${esc(pdfLinks(a.paper).worked)}" target="_blank" rel="noopener">Worked answers ↗</a>` : ""}</div></section>
     ${errs.length ? `<section class="card stack"><h2>Why did these go wrong?</h2><p class="small muted" style="margin:0">One tap each. This drives the "mistakes by reason" chart.</p>${errs.map(e => errorItem(e, true)).join("")}</section>` : ""}
     ${practice}
@@ -562,10 +589,12 @@ document.addEventListener("click", async ev => {
     }
     case "markdone": await markDoneUntimed(el.dataset.paper); render(); break;
     case "cur": setCur(q); render(); break;
-    case "pick": setCur(q); session.answers[q] = session.answers[q] === el.dataset.l ? null : el.dataset.l; saveSession(); render(); break;
-    case "flag": setCur(q); session.flags[q] = !session.flags[q]; saveSession(); render(); break;
+    case "pick": if (session.mode === "timed") answerAndAdvance(q, el.dataset.l); else { setCur(q); session.answers[q] = session.answers[q] === el.dataset.l ? null : el.dataset.l; saveSession(); } render(); break;
+    case "flag": session.flags[q] = !session.flags[q]; saveSession(); render(); break;
     case "pnav": setCur(q); render(); break;
-    case "popt": session.answers[session.cur] = session.answers[session.cur] === el.dataset.l ? null : el.dataset.l; saveSession(); render(); break;
+    case "popt": answerAndAdvance(session.cur, el.dataset.l); render(); break;
+    case "pause": pause(); render(); break;
+    case "resume": resume(); render(); break;
     case "finish": if (S.armed === "finish") { S.armed = null; await finishSession(); } else arm("finish"); break;
     case "abandon": if (S.armed === "abandon") { S.armed = null; session = null; saveSession(); location.hash = "#today"; toast("Session discarded"); } else arm("abandon"); break;
     case "reason": { const e = clone(S.errors[el.dataset.id]); e.reason = e.reason === el.dataset.v ? null : el.dataset.v; await Store.put("errors", e.id, e); render(); break; }
@@ -623,11 +652,12 @@ setInterval(() => {
   if (!session || route() !== "session") return;
   const clock = $("#clock"); if (!clock) return;
   if (session.mode === "timed") {
+    if (session.pausedAt) return;
     const rem = remaining();
     clock.textContent = fmtClock(rem); clock.classList.toggle("low", rem < 600);
     if (rem <= 0) { finishSession(); return; }
     const cur = $(`#qt${session.cur}`);
-    if (cur && session.kind === "paper") cur.textContent = fmtClock(session.times[session.cur] + (Date.now() - session.curSince) / 1000);
+    if (cur && session.kind === "paper") cur.textContent = fmtClock(curSec());
   } else clock.textContent = fmtClock(elapsed());
   const pace = $("#pace"); if (pace) pace.textContent = paceText();
 }, 1000);
