@@ -28,6 +28,31 @@ export default function ListingPanel({ listing, onClose }: Props) {
     );
   }
 
+  // Only show the details the source listing actually provided.
+  const stats: { label: string; value: string }[] = [
+    { label: "Type", value: listing.type },
+  ];
+  if (listing.livingArea != null)
+    stats.push({ label: "Living area", value: `${listing.livingArea} m²` });
+  if (listing.bedrooms != null)
+    stats.push({ label: "Bedrooms", value: String(listing.bedrooms) });
+  if (listing.bathrooms != null)
+    stats.push({ label: "Bathrooms", value: String(listing.bathrooms) });
+  if (listing.landArea != null)
+    stats.push({ label: "Plot size", value: `${listing.landArea} m²` });
+  if (listing.yearBuilt != null)
+    stats.push({ label: "Year built", value: String(listing.yearBuilt) });
+  if (listing.energyClass)
+    stats.push({ label: "Energy class", value: listing.energyClass });
+
+  const subline = [
+    listing.pricePerSqm != null &&
+      `€${listing.pricePerSqm.toLocaleString("en-LU")} / m²`,
+    listing.listedDate && formatListedDate(listing.listedDate),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <div className="flex h-full flex-col overflow-y-auto">
       <div className="flex items-start justify-between gap-3 border-b border-slate-200 p-4">
@@ -35,7 +60,9 @@ export default function ListingPanel({ listing, onClose }: Props) {
           <h2 className="text-lg font-semibold text-slate-900">
             {listing.title}
           </h2>
-          <p className="text-sm text-slate-500">{listing.address}</p>
+          {listing.address && (
+            <p className="text-sm text-slate-500">{listing.address}</p>
+          )}
         </div>
         <button
           type="button"
@@ -47,45 +74,52 @@ export default function ListingPanel({ listing, onClose }: Props) {
         </button>
       </div>
 
+      {listing.photos[0] && (
+        // Remote photo from the source site; next/image can't optimize it
+        // under a static export.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={listing.photos[0]}
+          alt={listing.title}
+          className="aspect-[4/3] w-full object-cover"
+          loading="lazy"
+          referrerPolicy="no-referrer"
+        />
+      )}
+
       <div className="flex flex-col gap-4 p-4">
         <div>
           <div className="text-2xl font-bold text-blue-900">
             {formatPrice(listing.price)}
           </div>
-          <div className="text-xs text-slate-500">
-            €{listing.pricePerSqm.toLocaleString("en-LU")} / m² ·{" "}
-            {formatListedDate(listing.listedDate)}
-          </div>
+          {subline && <div className="text-xs text-slate-500">{subline}</div>}
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          <Stat label="Type" value={listing.type} />
-          <Stat label="Living area" value={`${listing.livingArea} m²`} />
-          <Stat
-            label="Bedrooms"
-            value={String(listing.bedrooms)}
-          />
-          <Stat label="Bathrooms" value={String(listing.bathrooms)} />
-          {listing.landArea && (
-            <Stat label="Plot size" value={`${listing.landArea} m²`} />
-          )}
-          <Stat label="Year built" value={String(listing.yearBuilt)} />
-          <Stat label="Energy class" value={listing.energyClass} />
+          {stats.map((s) => (
+            <Stat key={s.label} label={s.label} value={s.value} />
+          ))}
         </div>
 
-        <div>
-          <h3 className="mb-1 text-sm font-semibold text-slate-900">
-            Description
-          </h3>
-          <p className="text-sm leading-relaxed text-slate-600">
-            {listing.description}
-          </p>
-        </div>
+        {listing.description && (
+          <div>
+            <h3 className="mb-1 text-sm font-semibold text-slate-900">
+              Description
+            </h3>
+            <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600">
+              {listing.description}
+            </p>
+          </div>
+        )}
 
-        <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
-          This is sample data generated for demo purposes — it is not a real
-          property listing.
-        </p>
+        <a
+          href={listing.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="rounded-lg bg-blue-900 px-3 py-2 text-center text-sm font-medium text-white hover:bg-blue-800"
+        >
+          View on {listing.source} ↗
+        </a>
       </div>
     </div>
   );

@@ -23,7 +23,7 @@ export default async function Home() {
           listings.
         </span>
         <span className="ml-auto rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">
-          {listings.length} sample listings
+          {listings.length} listing{listings.length === 1 ? "" : "s"}
         </span>
       </div>
       <main className="min-h-0 flex-1">

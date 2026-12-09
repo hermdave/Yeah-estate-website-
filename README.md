@@ -4,8 +4,10 @@ An interactive map of Luxembourg's communes. Click a commune to zoom in and
 see property listings plotted on the map; click a listing to see its details
 (price, size, bedrooms, etc.).
 
-**This currently ships with generated mock listings, not real scraped data**
-— see [Data](#data) below for why, and what to do next.
+The mock listings have been removed. Real listings will come from a scraper
+of the Luxembourg portals (athome.lu, immotop.lu, wortimmo.lu), which is not
+written yet — see [Listings](#listings) below. Until then the map has no
+listings.
 
 ## Stack
 
@@ -62,21 +64,16 @@ unset and run `npm run build` as normal.
 - `src/components/ListingPanel.tsx` — listing detail panel
 - `src/lib/data.ts` — reads the static JSON/GeoJSON data files (server-side)
 - `public/data/communes.geojson` — commune boundaries + `slug`/`name`
-- `public/data/listings.json` — mock listings
-- `scripts/generate-data.mjs` — regenerates both files above (see below)
+- `public/data/listings.json` — listings (empty until the scraper runs)
+- `scripts/prepare-communes.mjs` — regenerates `communes.geojson` (see below)
 
-### Regenerating data
+### Regenerating commune data
 
 ```bash
-node scripts/generate-data.mjs
+npm run prepare-communes
 ```
 
-This slugifies commune names and scatters a plausible number of mock
-listings inside each commune's real polygon (using `@turf/turf` for
-point-in-polygon sampling), with per-commune price tiers loosely modeled on
-real Luxembourg market geography (capital + inner "red zone" commuter belt
-priced higher than rural areas). All listing data is synthetic —
-prices/addresses/descriptions are generated, not scraped.
+This slugifies commune names and writes `public/data/communes.geojson`.
 
 ### Swapping the map style
 
@@ -96,41 +93,26 @@ enough for an MVP; refresh from Luxembourg's official
 [geoportal open data](https://data.public.lu) (ACT/LIMADM dataset) when
 accuracy matters.
 
-### Listings — why mock data, and what's next
+### Listings
 
-Real Luxembourg listings live on sites like athome.lu, immotop.lu, and
-similar portals. Scraping them was intentionally **not** done here because
-it very likely violates those sites' Terms of Service, and possibly
-database/IP rights on the compiled listing data (in the EU this can
-implicate the *sui generis* database right, separate from copyright).
-Scraping without permission also risks the source blocking your IP or
-pursuing legal action, and provides no way to keep data fresh without
-repeating the (still legally risky) scrape.
+Listings are meant to be scraped from the Luxembourg portals for private,
+unpublished use. The scraper isn't written yet: the cloud environment it was
+being built in blocks those sites, so their page structure couldn't be
+checked. Plan:
 
-Legitimate options to get real listings, roughly in order of effort:
+- one adapter per portal that reads the listing data each search page embeds,
+  follows pagination, and maps it onto the `Listing` type in
+  `src/lib/types.ts` (including `source`, `url` and `photos`);
+- check each site's `robots.txt`, wait between requests, and cache pages;
+- assign each listing to a commune with a point-in-polygon test against
+  `communes.geojson` (`@turf/turf` is already a dependency).
 
-1. **Official/licensed data feed or API.** Some portals offer partner/API
-   access (sometimes paid) meant exactly for this kind of use — check
-   athome.lu, immotop.lu, or aggregators for a "data partner" / API program.
-2. **Government/open data.** Luxembourg's
-   [data.public.lu](https://data.public.lu) occasionally has property
-   transaction data (e.g. from the Land Registry, "Observatoire de
-   l'Habitat"), which is legally reusable but is transaction/price data, not
-   live listings.
-3. **Manual or user-submitted listings.** Let agents/owners submit their own
-   listings — sidesteps scraping entirely, though it starts empty.
-4. **Scraping, only if you check first.** If you go this route, read the
-   target site's `robots.txt` and Terms of Service yourself, consider
-   contacting the site for permission, rate-limit heavily, and cache
-   aggressively so you're not hammering their servers. This repo doesn't
-   include a scraper, and I'd suggest getting that legal footing sorted
-   before building one.
+Keep the site private while it holds scraped data: the GitHub Pages workflow
+in `.github/workflows/deploy-pages.yml` would publish it.
 
 ## Known limitations / next steps
 
-- Listings are synthetic (see above).
+- No listings until the scraper exists (see above).
 - Commune boundaries are ~2015-era (see above).
 - No search/filtering (by price, bedrooms, type) on the listings yet.
-- No listing photos (mock data has none) — would need a real image source
-  once real listings are wired up.
 - No automated tests.

@@ -75,8 +75,13 @@ export default function CommuneDetailClient({ commune, listings }: Props) {
                     </span>
                   </span>
                   <span className="text-xs text-slate-500">
-                    {listing.livingArea} m² · {listing.bedrooms} bed ·{" "}
-                    {listing.address}
+                    {[
+                      listing.livingArea != null && `${listing.livingArea} m²`,
+                      listing.bedrooms != null && `${listing.bedrooms} bed`,
+                      listing.address,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                 </button>
               </li>
