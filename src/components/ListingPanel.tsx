@@ -84,6 +84,10 @@ export default function ListingPanel({ listing, onClose }: Props) {
           className="aspect-[4/3] w-full object-cover"
           loading="lazy"
           referrerPolicy="no-referrer"
+          // Hide rather than show a broken image if the photo can't load.
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
         />
       )}
 

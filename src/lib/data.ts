@@ -20,8 +20,15 @@ export async function getCommunes(): Promise<CommuneFeatureCollection> {
 
 export async function getListings(): Promise<Listing[]> {
   if (!listingsCache) {
-    const raw = await readFile(path.join(dataDir, "listings.json"), "utf-8");
-    listingsCache = JSON.parse(raw) as Listing[];
+    try {
+      const raw = await readFile(path.join(dataDir, "listings.json"), "utf-8");
+      listingsCache = JSON.parse(raw) as Listing[];
+    } catch (err) {
+      // listings.json is git-ignored and created by `npm run scrape`; until
+      // then the site just shows no listings.
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      listingsCache = [];
+    }
   }
   return listingsCache;
 }

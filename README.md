@@ -4,10 +4,10 @@ An interactive map of Luxembourg's communes. Click a commune to zoom in and
 see property listings plotted on the map; click a listing to see its details
 (price, size, bedrooms, etc.).
 
-The mock listings have been removed. Real listings will come from a scraper
-of the Luxembourg portals (athome.lu, immotop.lu, wortimmo.lu), which is not
-written yet — see [Listings](#listings) below. Until then the map has no
-listings.
+Listings are real, scraped from [athome.lu](https://www.athome.lu) for
+private use — see [Listings](#listings). The scraped data is kept out of git
+because this repository is public, and the site is meant to be run locally,
+not published.
 
 ## Stack
 
@@ -24,36 +24,25 @@ No backend/database — it's a fully static site.
 
 ```bash
 npm install
+npm run scrape
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. `npm run scrape` fills
+`public/data/listings.json` (about 3 minutes with the defaults); without it
+the map shows no listings.
 
-To produce the deployable static site:
+`npm run build` produces a static `out/` folder (`output: 'export'` in
+`next.config.ts`), which you can open locally with any static file server.
 
-```bash
-npm run build
-```
+## Keeping it private
 
-This outputs a static `out/` folder (`output: 'export'` in `next.config.ts`)
-that can be hosted on GitHub Pages, Netlify, Vercel, S3, or any static file
-host.
-
-## Deployment
-
-`.github/workflows/deploy-pages.yml` builds and deploys the site to GitHub
-Pages automatically on every push to this branch. One-time setup (repo
-owner only): **Settings → Pages → Source: "GitHub Actions"**. After that the
-site is live at `https://<owner>.github.io/<repo>/` and redeploys on every
-push — check the **Actions** tab for build status/logs.
-
-GitHub Pages serves the site from a `/<repo-name>/` sub-path rather than a
-domain root, so the workflow builds with `NEXT_PUBLIC_BASE_PATH` set
-accordingly (wired into `next.config.ts`'s `basePath`/`assetPrefix`, and into
-the MapLibre worker URL in `src/lib/map.ts` — see the comment there for why
-that's needed). Deploying elsewhere (Vercel, Netlify, a custom domain) that
-serves from the root doesn't need this — just leave `NEXT_PUBLIC_BASE_PATH`
-unset and run `npm run build` as normal.
+The site holds data scraped from athome.lu, so it isn't deployed anywhere:
+the old GitHub Pages workflow has been removed, and
+`public/data/listings.json` is git-ignored so the data never lands in this
+(public) repository. If you previously enabled GitHub Pages for this repo,
+turn it off under **Settings → Pages**, or make the repository private under
+**Settings → General → Danger Zone**. Don't host the build anywhere public.
 
 ## Project structure
 
@@ -64,7 +53,9 @@ unset and run `npm run build` as normal.
 - `src/components/ListingPanel.tsx` — listing detail panel
 - `src/lib/data.ts` — reads the static JSON/GeoJSON data files (server-side)
 - `public/data/communes.geojson` — commune boundaries + `slug`/`name`
-- `public/data/listings.json` — listings (empty until the scraper runs)
+- `public/data/listings.json` — scraped listings (git-ignored; created by `npm run scrape`)
+- `scripts/scrape-listings.mjs` — the scraper (see [Listings](#listings))
+- `scripts/scrape/` — polite HTTP client (robots.txt, delays, cache) and the athome.lu adapter
 - `scripts/prepare-communes.mjs` — regenerates `communes.geojson` (see below)
 
 ### Regenerating commune data
@@ -95,24 +86,41 @@ accuracy matters.
 
 ### Listings
 
-Listings are meant to be scraped from the Luxembourg portals for private,
-unpublished use. The scraper isn't written yet: the cloud environment it was
-being built in blocks those sites, so their page structure couldn't be
-checked. Plan:
+```bash
+npm run scrape                       # apartments + houses, 25 pages each
+npm run scrape -- --max-pages 100    # more listings (site max 500 pages)
+npm run scrape -- --categories apartment,house,land
+npm run scrape -- --cache-hours 0    # ignore cached pages and re-fetch
+```
 
-- one adapter per portal that reads the listing data each search page embeds,
-  follows pagination, and maps it onto the `Listing` type in
-  `src/lib/types.ts` (including `source`, `url` and `photos`);
-- check each site's `robots.txt`, wait between requests, and cache pages;
-- assign each listing to a commune with a point-in-polygon test against
-  `communes.geojson` (`@turf/turf` is already a dependency).
+The scraper reads athome.lu's "buy" result pages. Each page embeds its 20
+results as JSON (`window.__INITIAL_STATE__`), including exact coordinates, so
+no per-listing pages are fetched. Each listing is placed in its commune with
+a point-in-polygon test against `communes.geojson`; listings outside
+Luxembourg (athome also covers France, Germany and Belgium), sold listings
+and new-build projects that only show a price range are skipped. Details
+athome doesn't give (often bathrooms, year built, plot size) are left blank,
+and the listing date isn't available on result pages.
 
-Keep the site private while it holds scraped data: the GitHub Pages workflow
-in `.github/workflows/deploy-pages.yml` would publish it.
+It behaves politely: it obeys each site's `robots.txt` (refusing any URL it
+disallows and honouring `Crawl-delay`), waits at least 2 seconds between
+requests, identifies itself with its own user-agent, backs off on HTTP 429/5xx,
+and caches pages in `scripts/.cache/` (git-ignored) for 12 hours so re-runs
+don't hit the site again.
+
+Other portals:
+
+- **immotop.lu** blocks automated access with a captcha (DataDome), so it
+  isn't scraped.
+- **wortimmo.lu** is reachable, but its pages give no coordinates, only the
+  town — listings could only be placed approximately (e.g. at the town's
+  centre). Its robots.txt also disallows its `/en/property/` pages and its
+  `?searchPageNumber=` pagination. Not added yet.
 
 ## Known limitations / next steps
 
-- No listings until the scraper exists (see above).
+- Only athome.lu is scraped (see above); listings carry no listing date.
+- Listings in the same building share coordinates, so their markers overlap.
 - Commune boundaries are ~2015-era (see above).
 - No search/filtering (by price, bedrooms, type) on the listings yet.
 - No automated tests.

@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "prepare-communes": "node scripts/prepare-communes.mjs",
-    "postinstall": "node scripts/copy-maplibre-worker.mjs"
+    "postinstall": "node scripts/copy-maplibre-worker.mjs",
+    "scrape": "node scripts/scrape-listings.mjs"
   },
   "dependencies": {
     "@turf/turf": "^7.4.0",

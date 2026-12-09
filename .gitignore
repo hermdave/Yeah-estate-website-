@@ -45,3 +45,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+scripts/.cache/
+
+# scraped listings: kept local only (this repo is public), regenerate with
+# `npm run scrape`
+public/data/listings.json
