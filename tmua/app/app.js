@@ -142,6 +142,148 @@ function pdfLinks(id) {
   return S.localPdfs ? { paper: `papers/${l.paper}`, worked: `papers/${l.worked}` } : { paper: l.paper_url, worked: l.worked_url };
 }
 
+/* ---------- official PDFs on this device ----------
+   The student adds the official papers from their own device. They are kept in
+   this browser's IndexedDB and drawn with PDF.js; nothing is uploaded or published.
+   Locally (serve.py with papers/ downloaded) they are read from papers/ instead. */
+const PdfStore = {
+  db: null,
+  open() {
+    this.db = this.db || new Promise((res, rej) => {
+      const r = indexedDB.open("tmua-pdfs", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("files");
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return this.db;
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction("files", mode), r = fn(t.objectStore("files"));
+      t.oncomplete = () => res(r && r.result); t.onerror = t.onabort = () => rej(t.error);
+    });
+  },
+  get(k) { return this.tx("readonly", s => s.get(k)); },
+  put(k, v) { return this.tx("readwrite", s => s.put(v, k)); },
+  clear() { return this.tx("readwrite", s => s.clear()); },
+  keys() { return this.tx("readonly", s => s.getAllKeys()); },
+};
+S.pdfKeys = new Set();
+const hasPdf = key => S.pdfKeys.has(key) || S.localPdfs;
+const normName = n => n.toLowerCase().replace(/\.pdf$/, "").replace(/\s*\(\d+\)$/, "").replace(/[^a-z0-9]/g, "");
+function matchPdf(name) {
+  const n = normName(name);
+  for (const [id, l] of Object.entries(S.links)) {
+    if (n === normName(l.paper)) return `${id}:paper`;
+    if (n === normName(l.worked)) return `${id}:worked`;
+  }
+  return null;
+}
+async function addPdfFiles(files, forKey) {
+  let ok = 0; const skipped = [];
+  for (const f of files) {
+    const key = matchPdf(f.name) || forKey;
+    const buf = await f.arrayBuffer();
+    const head = String.fromCharCode(...new Uint8Array(buf.slice(0, 5)));
+    if (!key || head !== "%PDF-") { skipped.push(f.name); continue; }
+    try { await PdfStore.put(key, buf); } catch (e) { toast(`Couldn't save ${f.name} on this device (${e.message || e})`); return; }
+    S.pdfKeys.add(key); ok++;
+    if (Viewer.key === key) Viewer.key = null;
+  }
+  toast(`${ok} PDF${ok === 1 ? "" : "s"} added${skipped.length ? ` · not recognised: ${skipped.slice(0, 2).join(", ")}${skipped.length > 2 ? "…" : ""}` : ""}`);
+}
+async function loadPdfBytes(key) {
+  if (S.pdfKeys.has(key)) return PdfStore.get(key);
+  const [id, kind] = key.split(":");
+  const r = await fetch(`papers/${S.links[id][kind]}`); if (!r.ok) throw new Error("not in papers/");
+  return r.arrayBuffer();
+}
+let pdfjsReady = null;
+function loadPdfjs() {
+  pdfjsReady = pdfjsReady || new Promise((res, rej) => {
+    const sc = document.createElement("script"); sc.src = "vendor/pdfjs/pdf.min.js";
+    sc.onload = () => { const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.js"; res(lib); };
+    sc.onerror = () => { pdfjsReady = null; rej(new Error("couldn't load the PDF viewer")); };
+    document.head.appendChild(sc);
+  });
+  return pdfjsReady;
+}
+/* One viewer element, kept across re-renders so pages aren't redrawn on every tap. */
+const Viewer = { key: null, el: null, doc: null, scroll: 0, pages: [], obs: null };
+const pdfSlot = key => `<div class="pdfslot" data-key="${key}"></div>`;
+function mountViewer() {
+  const slot = $(".pdfslot"); if (!slot) return;
+  if (Viewer.key !== slot.dataset.key) buildViewer(slot.dataset.key);
+  slot.appendChild(Viewer.el);
+  Viewer.el.scrollTop = Viewer.scroll;
+  redrawVisible();
+}
+async function buildViewer(key) {
+  if (Viewer.obs) Viewer.obs.disconnect();
+  if (Viewer.doc) Viewer.doc.destroy();
+  const el = document.createElement("div"); el.className = "pdfview";
+  el.innerHTML = `<div class="empty">Loading…</div>`;
+  Object.assign(Viewer, { key, el, doc: null, scroll: 0, pages: [], obs: null });
+  el.addEventListener("scroll", () => { if (el.isConnected) Viewer.scroll = el.scrollTop; }, { passive: true });
+  try {
+    const [lib, data] = await Promise.all([loadPdfjs(), loadPdfBytes(key)]);
+    const doc = await lib.getDocument({ data: new Uint8Array(data) }).promise;
+    if (Viewer.key !== key) { doc.destroy(); return; }
+    Viewer.doc = doc; el.innerHTML = "";
+    Viewer.obs = new IntersectionObserver(ents => ents.forEach(e => {
+      const n = +e.target.dataset.n;
+      if (e.isIntersecting) drawPage(n); else freePage(n);
+    }), { root: el, rootMargin: "800px 0px" });
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n), vp = page.getViewport({ scale: 1 });
+      if (Viewer.key !== key) return;
+      const d = document.createElement("div"); d.className = "pg"; d.dataset.n = n;
+      d.style.paddingBottom = `${(100 * vp.height / vp.width).toFixed(3)}%`;
+      el.appendChild(d); Viewer.pages[n] = { page, div: d, drawnW: 0, task: null, near: false };
+      Viewer.obs.observe(d);
+    }
+    el.scrollTop = Viewer.scroll;
+  } catch (e) {
+    if (Viewer.key === key) el.innerHTML = `<div class="empty">Couldn't open this PDF (${esc(e.message || e)}). Try adding it again from the Papers tab.</div>`;
+  }
+}
+function drawPage(n) {
+  const p = Viewer.pages[n]; if (!p) return;
+  p.near = true;
+  const W = p.div.clientWidth; if (!W || Math.abs(p.drawnW - W) < 2) return;
+  if (p.task) p.task.cancel();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const vp = p.page.getViewport({ scale: W * dpr / p.page.getViewport({ scale: 1 }).width });
+  const c = document.createElement("canvas"); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+  p.drawnW = W;
+  const task = p.task = p.page.render({ canvasContext: c.getContext("2d"), viewport: vp });
+  task.promise.then(() => { if (p.near) p.div.replaceChildren(c); }, () => { if (p.task === task) p.drawnW = 0; })
+    .finally(() => { if (p.task === task) p.task = null; });
+}
+function freePage(n) {  // far off screen: drop the canvas so iPad memory stays low
+  const p = Viewer.pages[n]; if (!p) return;
+  p.near = false; if (p.task) p.task.cancel();
+  p.drawnW = 0; p.div.replaceChildren();
+}
+function redrawVisible() { Viewer.pages.forEach((p, n) => { if (p && p.near) drawPage(n); }); }
+let resizeT; window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(redrawVisible, 200); });
+function pdfA(id, kind, label, cls = "") {
+  const local = hasPdf(`${id}:${kind}`), href = local ? `#view-${id}-${kind}` : pdfLinks(id)[kind];
+  return `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}"${local ? "" : ' target="_blank" rel="noopener"'}>${label}${local ? "" : " ↗"}</a>`;
+}
+const pdfPicker = (label, key, cls = "btn") =>
+  `<label class="${cls}">${label}<input type="file" class="pdfpick" accept="application/pdf,.pdf" ${key ? `data-key="${key}"` : "multiple"} hidden></label>`;
+
+function viewPdf(r) {
+  const m = r.match(/^view-(.+)-(paper|worked)$/);
+  if (!m || !S.links[m[1]]) return `<div class="card empty">That paper isn't here.</div>`;
+  const [, id, kind] = m, key = `${id}:${kind}`, other = kind === "paper" ? "worked" : "paper";
+  return `<div class="spread"><h2>${paperName(id)} · ${kind === "paper" ? "paper" : "worked answers"}</h2>
+      <div class="row small"><a href="#papers">← Papers</a>${pdfA(id, other, other === "paper" ? "Paper" : "Worked answers")}</div></div>
+    ${hasPdf(key) ? `<div class="pdffull">${pdfSlot(key)}</div>`
+      : `<div class="card empty stack" style="align-items:center"><div>This PDF isn't on this device yet.</div>${pdfPicker("Add it from your device", key, "btn primary")}</div>`}`;
+}
+
 /* ---------- sessions (timed paper, untimed entry, practice) ---------- */
 let session = lsGet("tmua.session", null);
 const saveSession = () => lsSet("tmua.session", session);
@@ -226,7 +368,7 @@ function route() { return (location.hash || "#today").slice(1); }
 
 function render() {
   const r = route();
-  const top = r.startsWith("attempt-") ? "papers" : r === "session" ? (session?.kind === "practice" ? "practice" : "papers") : r;
+  const top = r.startsWith("attempt-") || r.startsWith("view-") ? "papers" : r === "session" ? (session?.kind === "practice" ? "practice" : "papers") : r;
   document.querySelectorAll("#tabs a").forEach(a => {
     if (a.getAttribute("href") === `#${top}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
@@ -240,9 +382,12 @@ function render() {
   if (r === "session" && session) html = viewSession();
   else if (r === "session") { location.hash = "#today"; return; }
   else if (r.startsWith("attempt-")) html = viewAttempt(r.slice(8));
+  else if (r.startsWith("view-")) html = viewPdf(r);
   else html = ({ today: viewToday, papers: viewPapers, practice: viewPractice, errors: viewErrors, progress: viewProgress }[r] || viewToday)();
   $("#main").innerHTML = (S.loadNote ? `<div class="notice">${esc(S.loadNote)}</div>` : "") + html;
+  document.body.classList.toggle("wide", !!$(".pdfslot"));
   typeset($("#main"));
+  mountViewer();
 }
 function typeset(el) {
   if (window.renderMathInElement) {
@@ -301,18 +446,26 @@ function viewPapers() {
   const reserve = PAPERS.filter(isReserved);
   return group("Past papers", practice, `${practice.filter(id => paperStatus(id) !== "none").length}/${practice.length} done`) +
     group("Mock reserve", reserve, "Saved for timed mocks in late December") +
-    `<p class="small muted">PDFs ${S.localPdfs ? "open from your local papers folder" : "open on the official ESAT/TMUA site"}.</p>`;
+    pdfSection();
+}
+function pdfSection() {
+  if (S.localPdfs) return `<p class="small muted">PDFs open in the app from your local papers folder.</p>`;
+  const n = PAPERS.filter(id => S.pdfKeys.has(`${id}:paper`)).length, w = PAPERS.filter(id => S.pdfKeys.has(`${id}:worked`)).length;
+  return `<section class="card stack"><h2>See the papers in the app</h2>
+    <p class="small" style="margin:0">Download the official PDFs once (open a <b>Paper ↗</b> link, then Share → <b>Save to Files</b>), then add them here. They're kept on this device only and show next to the answer sheet in timed papers. Keep the official file names so each one is matched to its paper.</p>
+    <div class="row">${pdfPicker("Add PDFs", null, "btn primary")}<span class="small muted">${n}/${PAPERS.length} papers · ${w}/${PAPERS.length} worked answers on this device</span>
+      ${S.pdfKeys.size ? `<button class="btn ghost" data-act="pdfclear">${S.armed === "pdfclear" ? "Tap again to remove" : "Remove from device"}</button>` : ""}</div></section>`;
 }
 function paperCard(id) {
   const st = paperStatus(id), as = paperAttempts(id).filter(a => a.mode !== "status");
-  const links = pdfLinks(id), res = isReserved(id);
+  const res = isReserved(id);
   const hist = as.slice(-3).map(a => `<a href="#attempt-${a.id}">${a.score}/20${a.mode === "timed" ? ` · ${Math.round(a.usedSec / 60)}m` : ""}</a>`).join(" · ");
   const armed = S.armed === `start-${id}`;
   return `<article class="card paper">
     <div class="spread"><div class="t">${paperName(id)}</div><span class="pill ${st}">${STATUS_LABEL[st]}</span></div>
     ${res && st === "none" ? `<span class="pill reserve" style="align-self:flex-start">Mock reserve</span>` : ""}
     ${hist ? `<div class="hist">Recent: ${hist}</div>` : ""}
-    <div class="row small"><a href="${esc(links.paper)}" target="_blank" rel="noopener">Paper ↗</a><a href="${esc(links.worked)}" target="_blank" rel="noopener">Worked answers ↗</a></div>
+    <div class="row small">${pdfA(id, "paper", "Paper")}${pdfA(id, "worked", "Worked answers")}${hasPdf(`${id}:paper`) ? "" : pdfPicker("+ Add PDF", `${id}:paper`, "addpdf")}</div>
     <div class="actions">
       <button class="btn primary" data-act="start" data-paper="${id}" data-mode="timed">${res && st === "none" ? (armed ? "Tap again to start mock" : "Start mock") : "Timed"}</button>
       <button class="btn" data-act="start" data-paper="${id}" data-mode="untimed">Enter answers</button>
@@ -337,19 +490,31 @@ function viewSession() {
         <button class="btn primary" data-act="resume">▶ Resume</button></div>`;
   }
   if (isPaper) {
-    const links = pdfLinks(s.paper);
-    const rows = s.answers.map((ans, i) => `<div class="qrow ${i === s.cur ? "cur" : ""}">
+    const key = `${s.paper}:paper`, withPdf = timed && hasPdf(key);
+    const row = (ans, i) => `<div class="qrow ${i === s.cur ? "cur" : ""}">
         <button class="qn" data-act="cur" data-q="${i}" aria-label="Question ${i + 1}">${i + 1}</button>
         <div class="lozenges">${LETTERS.map(L => `<button class="loz ${ans === L ? "on" : ""}" data-act="pick" data-q="${i}" data-l="${L}" aria-label="Q${i + 1} ${L}">${L}</button>`).join("")}</div>
         <button class="flag ${s.flags[i] ? "on" : ""}" data-act="flag" data-q="${i}" aria-label="Flag question ${i + 1} as guessed or skipped" title="Guessed / skipped">⚑</button>
         <div class="qt" id="qt${i}">${timed && s.times[i] > 0 ? fmtClock(s.times[i]) : ""}</div>
-      </div>`).join("");
-    return `<div class="spread"><h2>${paperName(s.paper)} · ${timed ? "timed" : "entering answers"}</h2>
-        <div class="row small"><a href="${esc(links.paper)}" target="_blank" rel="noopener">Open paper ↗</a></div></div>
-      ${head}
-      <p class="small muted" style="margin:0">${timed ? "Each question's clock starts when you answer the one before (Q1's starts with the test). Skipping one? Tap the number of the question you move to. ⚑ marks a guess or skip." : "Tap the answer you gave for each question. ⚑ marks ones you guessed."}</p>
-      <div class="sheet"><div class="sheet-head"><span>Question</span><span>Answer</span><span>Guess</span></div>${rows}</div>
-      <div class="row"><button class="btn primary" data-act="finish">${S.armed === "finish" ? "Tap again to mark" : "Finish & mark"}</button></div>`;
+      </div>`;
+    const sheet = `<div class="sheet"><div class="sheet-head"><span>Question</span><span>Answer</span><span>Guess</span></div>${s.answers.map(row).join("")}</div>`;
+    const finish = `<div class="row"><button class="btn primary" data-act="finish">${S.armed === "finish" ? "Tap again to mark" : "Finish & mark"}</button></div>`;
+    const hint = `<p class="small muted" style="margin:0">${timed ? "Each question's clock starts when you answer the one before (Q1's starts with the test). Skipping one? Tap the number of the question you move to. ⚑ marks a guess or skip." : "Tap the answer you gave for each question. ⚑ marks ones you guessed."}</p>`;
+    const title = `<div class="spread"><h2>${paperName(s.paper)} · ${timed ? "timed" : "entering answers"}</h2>
+        <div class="row small">${pdfA(s.paper, "paper", "Open paper")}</div></div>`;
+    if (withPdf) {
+      const nav = s.answers.map((a, j) => `<button class="${a ? "ans" : ""} ${j === s.cur ? "cur" : ""} ${s.flags[j] ? "fl" : ""}" data-act="cur" data-q="${j}">${j + 1}</button>`).join("");
+      return `${title}${head}
+        <div class="withpdf ${S.ui.fullSheet ? "showsheet" : ""}">
+          <div class="pdfcol">${pdfSlot(key)}</div>
+          <div class="stack sheetcol">
+            <div class="quick stack"><div class="qnav">${nav}</div><div class="sheet">${row(s.answers[s.cur], s.cur)}</div>
+              <button class="btn ghost sheettoggle" data-act="fullsheet">${S.ui.fullSheet ? "Hide full answer sheet" : "Show full answer sheet"}</button></div>
+            <div class="fullsheet stack">${hint}${sheet}</div>${finish}
+          </div></div>`;
+    }
+    const addNote = timed && !S.localPdfs ? `<div class="notice row" style="justify-content:space-between">See the paper here instead of in another tab: ${pdfPicker("Add this paper's PDF", key)}</div>` : "";
+    return `${title}${head}${addNote}${hint}${sheet}${finish}`;
   }
   const i = s.cur, q = S.bankById[s.qids[i]];
   const nav = s.qids.map((id, j) => `<button class="${s.answers[j] ? "ans" : ""} ${j === i ? "cur" : ""} ${s.flags[j] ? "fl" : ""}" data-act="pnav" data-q="${j}">${j + 1}</button>`).join("");
@@ -402,7 +567,7 @@ function viewAttempt(id) {
   return `<div class="spread"><h2>${title}</h2><span class="small muted">${fmtDay(a.date)} · ${a.mode}</span></div>
     <section class="card hero"><div><div class="big num">${a.score}<span class="muted" style="font-size:1.6rem">/${a.total}</span></div><div class="muted small">${Math.round(100 * a.score / a.total)}% correct</div></div>
       <div class="stack small">${a.usedSec != null && a.mode === "timed" ? `<div>Time used: <b class="num">${fmtClock(a.usedSec)}</b> of ${fmtClock(a.limitSec)}${a.pausedSec >= 60 ? ` <span class="muted">(paused ${Math.round(a.pausedSec / 60)} min)</span>` : ""}</div>` : ""}
-      <div>${errs.length} added to the error log</div>${a.kind === "paper" ? `<a href="${esc(pdfLinks(a.paper).worked)}" target="_blank" rel="noopener">Worked answers ↗</a>` : ""}</div></section>
+      <div>${errs.length} added to the error log</div>${a.kind === "paper" ? pdfA(a.paper, "worked", "Worked answers") : ""}</div></section>
     ${errs.length ? `<section class="card stack"><h2>Why did these go wrong?</h2><p class="small muted" style="margin:0">One tap each. This drives the "mistakes by reason" chart.</p>${errs.map(e => errorItem(e, true)).join("")}</section>` : ""}
     ${practice}
     <section class="card"><details class="tbl"><summary>All ${a.total} questions</summary><div class="table-wrap"><table><thead><tr><th class="n">Q</th><th>You</th><th>Key</th><th></th><th class="n">Time</th><th>Topic</th></tr></thead><tbody>${rows}</tbody></table></div></details></section>
@@ -416,7 +581,6 @@ function errorItem(e, compact) {
   const gq = e.gid ? S.bankById[e.gid] : null;
   const nd = nextDue(e), isDue = nd && nd <= today();
   const redo = (e.redo || []).map(r => r.done ? `<span class="ok">${fmtDay(r.due)} ${r.result === "miss" ? "✗ missed" : "✓ done"}</span>` : `<span class="${r.due <= today() ? "due" : ""}">${r.due <= today() ? "Due " : ""}${fmtDay(r.due)}</span>`).join(" → ");
-  const links = e.src === "official" ? pdfLinks(e.paper) : null;
   const open = S.ui.openSol[e.id];
   return `<div class="item">
     <div class="spread"><b>${where}</b><span class="row">${e.why.map(w => `<span class="pill ${w === "slow" ? "warn" : w === "guessed" ? "warn" : "bad"}">${WHY_NAME[w]}</span>`).join("")}</span></div>
@@ -424,7 +588,7 @@ function errorItem(e, compact) {
     ${tag && !compact ? `<div class="small">Technique: ${esc(tag.technique)}</div>` : ""}
     <div class="chips">${REASONS.map(([k, label]) => `<button class="chip ${e.reason === k ? "on" : ""}" data-act="reason" data-id="${e.id}" data-v="${k}">${label}</button>`).join("")}</div>
     ${compact ? "" : `<div class="redo">Redo: ${redo}</div>
-    <div class="row">${links ? `<a class="btn" href="${esc(links.paper)}" target="_blank" rel="noopener">Paper ↗</a><a class="btn" href="${esc(links.worked)}" target="_blank" rel="noopener">Worked ↗</a>` : gq ? `<button class="btn" data-act="togglesol" data-id="${e.id}">${open ? "Hide question" : "Show question"}</button>` : ""}
+    <div class="row">${e.src === "official" ? pdfA(e.paper, "paper", "Paper", "btn") + pdfA(e.paper, "worked", "Worked", "btn") : gq ? `<button class="btn" data-act="togglesol" data-id="${e.id}">${open ? "Hide question" : "Show question"}</button>` : ""}
       ${isDue ? `<button class="btn primary" data-act="redo" data-id="${e.id}" data-v="ok">Got it</button><button class="btn" data-act="redo" data-id="${e.id}" data-v="miss">Missed again</button>` : ""}</div>
     ${open && gq ? `<div class="stack"><div class="stem">${esc(gq.stem)}</div><div class="small">${Object.entries(gq.options).map(([L, t]) => `<b>${L}</b> ${esc(t)}`).join(" &nbsp; ")}</div><details><summary class="small">Answer and solution</summary><div class="solution"><b>${gq.answer}</b>. ${esc(gq.solution)}</div></details></div>` : ""}`}
   </div>`;
@@ -594,6 +758,8 @@ document.addEventListener("click", async ev => {
     case "pnav": setCur(q); render(); break;
     case "popt": answerAndAdvance(session.cur, el.dataset.l); render(); break;
     case "pause": pause(); render(); break;
+    case "fullsheet": S.ui.fullSheet = !S.ui.fullSheet; render(); break;
+    case "pdfclear": if (S.armed === "pdfclear") { S.armed = null; await PdfStore.clear(); S.pdfKeys.clear(); Viewer.key = null; toast("PDFs removed from this device"); render(); } else arm("pdfclear"); break;
     case "resume": resume(); render(); break;
     case "finish": if (S.armed === "finish") { S.armed = null; await finishSession(); } else arm("finish"); break;
     case "abandon": if (S.armed === "abandon") { S.armed = null; session = null; saveSession(); location.hash = "#today"; toast("Session discarded"); } else arm("abandon"); break;
@@ -633,6 +799,9 @@ document.addEventListener("click", async ev => {
   }
 });
 document.addEventListener("change", async ev => {
+  if (ev.target.classList.contains("pdfpick") && ev.target.files.length) {
+    await addPdfFiles([...ev.target.files], ev.target.dataset.key || null); ev.target.value = ""; render(); return;
+  }
   if (ev.target.id === "importfile" && ev.target.files[0]) await importData(await ev.target.files[0].text());
 });
 window.addEventListener("hashchange", () => { S.armed = null; render(); window.scrollTo(0, 0); });
@@ -681,6 +850,7 @@ async function boot() {
     return;
   }
   S.localPdfs = await fetch("papers/manifest.json", { method: "HEAD" }).then(r => r.ok).catch(() => false);
+  try { S.pdfKeys = new Set(await PdfStore.keys()); } catch { /* no IndexedDB: the PDF buttons open the official site */ }
   await Store.init();
   if (session && session.mode === "timed" && remaining() <= 0) await finishSession();
 }

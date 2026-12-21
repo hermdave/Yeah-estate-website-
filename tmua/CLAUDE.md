@@ -9,6 +9,7 @@ weakness is **speed**: 20 questions in 75 minutes, no calculator, no negative ma
 |---|---|
 | `app/page.html`, `app/app.js` | The dashboard (one page, plain JS). Published as the artifact below; also runs locally. |
 | `app/vendor/katex/` | KaTeX 0.16.11 with fonts inlined (rebuild with `tools/vendor_katex.py`). |
+| `app/vendor/pdfjs/` | PDF.js 3.11.174 legacy build (`tools/vendor_pdfjs.py`). Draws official PDFs the student adds from their own device; they stay in that browser's IndexedDB (`tmua-pdfs`) and are never committed or published. |
 | `data/answer_keys.json` | Official answer keys, every answer cross-checked against the worked answers (`tools/build_answer_keys.py`). |
 | `data/question_tags.json` | Topic / difficulty / technique / own-words description for all 360 official questions. |
 | `data/topics.json` | Topic codes (`QUA`, `NEC`, `ERR`...) mapped to official spec sections. |

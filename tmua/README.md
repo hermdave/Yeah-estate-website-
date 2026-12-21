@@ -3,6 +3,8 @@
 Dashboard: https://claude.ai/artifact/LaJx66NgtreYijYxKvoiqw. It's private, works on a phone, and your data syncs between devices.
 To run it locally instead: `python3 tmua/tools/fetch_papers.py` once, then `python3 tmua/tools/serve.py --lan`.
 
+**See the papers in the app:** save the official PDFs to your device once (open a *Paper ↗* link, then Share → Save to Files), then tap **Add PDFs** on the Papers tab. Keep the official file names. The PDFs stay on that device, and timed papers then show the paper next to the answer sheet.
+
 ## Daily workflow
 
 1. **Open Today.** Do the redos listed under *Due for redo today*. Reattempt each question cold from the paper, then tap **Got it** or **Missed again**. Missed questions come back in 3 days.
