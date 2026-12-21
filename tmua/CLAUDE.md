@@ -14,6 +14,7 @@ weakness is **speed**: 20 questions in 75 minutes, no calculator, no negative ma
 | `data/question_tags.json` | Topic / difficulty / technique / own-words description for all 360 official questions. |
 | `data/topics.json` | Topic codes (`QUA`, `NEC`, `ERR`...) mapped to official spec sections. |
 | `data/paper_links.json` | Official PDF URLs. |
+| `data/question_pages.json` | Page and position of each official question in its PDF (numbers only), so the error log can show the question cropped from the student's own copy. Rebuild with `tools/build_question_pages.py`. |
 | `data/generated_questions.json` | The practice bank: original questions written by Claude. |
 | `data/checks/<id>.py` | The independent answer check for each generated question. |
 | `papers/` | Official PDFs. **Gitignored.** Re-download with `python3 tmua/tools/fetch_papers.py`. |

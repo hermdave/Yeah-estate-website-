@@ -133,6 +133,21 @@ function correctAnswer(a, i) {
 function weakestTopics(k = 3) {
   return topicStats("official").filter(t => t.n >= 3).slice(0, k).map(t => t.code);
 }
+/* After a redo, the next one is counted from the day it was actually done, so an
+   overdue question doesn't stay due: Got it -> next check in 7 days (or none if
+   that was the last); Missed again -> back in 3 days. */
+function scheduleNextRedo(e, ok) {
+  const pending = e.redo.filter(r => !r.done);
+  e.redo = e.redo.filter(r => r.done);
+  if (ok) {
+    if (!pending.length) return "Done: no more redos for this one";
+    const due = pending[0].due > addDays(today(), 7) ? pending[0].due : addDays(today(), 7);
+    e.redo.push({ due, done: null, result: null });
+    return `Done: one last check on ${fmtDay(due)}`;
+  }
+  e.redo.push({ due: addDays(today(), 3), done: null, result: null });
+  return "Back in 3 days";
+}
 function nextDue(e) { const r = (e.redo || []).find(r => !r.done); return r ? r.due : null; }
 const dueErrors = () => Object.values(S.errors).filter(e => { const d = nextDue(e); return d && d <= today(); }).sort((a, b) => nextDue(a).localeCompare(nextDue(b)));
 const needsReason = () => Object.values(S.errors).filter(e => !e.reason);
@@ -274,6 +289,61 @@ function pdfA(id, kind, label, cls = "") {
 const pdfPicker = (label, key, cls = "btn") =>
   `<label class="${cls}">${label}<input type="file" class="pdfpick" accept="application/pdf,.pdf" ${key ? `data-key="${key}"` : "multiple"} hidden></label>`;
 
+/* One official question, cropped from the PDF on this device. */
+function officialQuestion(pid, q) {
+  if (!S.qpages?.[pid]) return "";
+  if (!hasPdf(`${pid}:paper`)) return `<div class="notice row" style="justify-content:space-between">Add this paper's PDF to see the question here. ${pdfPicker("Add PDF", `${pid}:paper`)}</div>`;
+  return `<div class="qcrop" data-pid="${pid}" data-q="${q}"><div class="small muted">Loading the question…</div></div>`;
+}
+const pdfDocs = new Map(), cropCache = new Map();
+function pdfDoc(key) {
+  if (!pdfDocs.has(key)) {
+    const p = Promise.all([loadPdfjs(), loadPdfBytes(key)]).then(([lib, data]) => lib.getDocument({ data: new Uint8Array(data) }).promise);
+    p.catch(() => pdfDocs.delete(key));
+    pdfDocs.set(key, p);
+  }
+  return pdfDocs.get(key);
+}
+async function renderCrop(pid, q, W) {
+  const doc = await pdfDoc(`${pid}:paper`);
+  const [page, top, bottom, ...extra] = S.qpages[pid][q - 1];
+  const parts = [[page, top, bottom], ...extra.map(p => [p, 0.04, 0.93])];
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), out = [];
+  for (const [n, t, b] of parts) {
+    const pg = await doc.getPage(n), vp = pg.getViewport({ scale: W * dpr / pg.getViewport({ scale: 1 }).width });
+    const full = document.createElement("canvas"); full.width = Math.floor(vp.width); full.height = Math.floor(vp.height);
+    await pg.render({ canvasContext: full.getContext("2d"), viewport: vp }).promise;
+    const y0 = Math.floor(t * full.height), h = Math.max(1, Math.floor((b - t) * full.height));
+    const c = document.createElement("canvas"); c.width = full.width; c.height = h;
+    c.getContext("2d").drawImage(full, 0, y0, full.width, h, 0, 0, full.width, h);
+    full.width = full.height = 0;  // free it now (iPad memory)
+    out.push(trimBottom(c));
+  }
+  return out;
+}
+/* Drop the blank space below the last line of the question. */
+function trimBottom(c) {
+  const ctx = c.getContext("2d"), w = c.width, d = ctx.getImageData(0, 0, w, c.height).data;
+  let last = 0;
+  for (let y = c.height - 1; y >= 0 && !last; y--) {
+    for (let x = 0, i = y * w * 4; x < w; x++, i += 4) if (d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) { last = y; break; }
+  }
+  const h = Math.min(c.height, last + Math.round(w * 0.03));
+  if (h >= c.height - 4) return c;
+  const t = document.createElement("canvas"); t.width = w; t.height = h;
+  t.getContext("2d").drawImage(c, 0, 0); c.width = c.height = 0;
+  return t;
+}
+function mountCrops() {
+  document.querySelectorAll(".qcrop").forEach(async slot => {
+    const pid = slot.dataset.pid, q = +slot.dataset.q, W = slot.clientWidth; if (!W) return;
+    const k = `${pid}-${q}-${W}`;
+    if (!cropCache.has(k)) cropCache.set(k, renderCrop(pid, q, W).catch(e => { cropCache.delete(k); throw e; }));
+    try { const cs = await cropCache.get(k); if (slot.isConnected) slot.replaceChildren(...cs); }
+    catch (e) { if (slot.isConnected) slot.innerHTML = `<div class="small muted">Couldn't show this question (${esc(e.message || e)}).</div>`; }
+  });
+}
+
 function viewPdf(r) {
   const m = r.match(/^view-(.+)-(paper|worked)$/);
   if (!m || !S.links[m[1]]) return `<div class="card empty">That paper isn't here.</div>`;
@@ -388,6 +458,7 @@ function render() {
   document.body.classList.toggle("wide", !!$(".pdfslot"));
   typeset($("#main"));
   mountViewer();
+  mountCrops();
 }
 function typeset(el) {
   if (window.renderMathInElement) {
@@ -588,7 +659,8 @@ function errorItem(e, compact) {
     ${tag && !compact ? `<div class="small">Technique: ${esc(tag.technique)}</div>` : ""}
     <div class="chips">${REASONS.map(([k, label]) => `<button class="chip ${e.reason === k ? "on" : ""}" data-act="reason" data-id="${e.id}" data-v="${k}">${label}</button>`).join("")}</div>
     ${compact ? "" : `<div class="redo">Redo: ${redo}</div>
-    <div class="row">${e.src === "official" ? pdfA(e.paper, "paper", "Paper", "btn") + pdfA(e.paper, "worked", "Worked", "btn") : gq ? `<button class="btn" data-act="togglesol" data-id="${e.id}">${open ? "Hide question" : "Show question"}</button>` : ""}
+    ${e.src === "official" && open ? officialQuestion(e.paper, e.q) : ""}
+    <div class="row">${e.src === "official" ? `<button class="btn" data-act="togglesol" data-id="${e.id}">${open ? "Hide question" : "Show question"}</button>` + pdfA(e.paper, "worked", "Worked", "btn") : gq ? `<button class="btn" data-act="togglesol" data-id="${e.id}">${open ? "Hide question" : "Show question"}</button>` : ""}
       ${isDue ? `<button class="btn primary" data-act="redo" data-id="${e.id}" data-v="ok">Got it</button><button class="btn" data-act="redo" data-id="${e.id}" data-v="miss">Missed again</button>` : ""}</div>
     ${open && gq ? `<div class="stack"><div class="stem">${esc(gq.stem)}</div><div class="small">${Object.entries(gq.options).map(([L, t]) => `<b>${L}</b> ${esc(t)}`).join(" &nbsp; ")}</div><details><summary class="small">Answer and solution</summary><div class="solution"><b>${gq.answer}</b>. ${esc(gq.solution)}</div></details></div>` : ""}`}
   </div>`;
@@ -767,8 +839,8 @@ document.addEventListener("click", async ev => {
     case "redo": {
       const e = clone(S.errors[el.dataset.id]); const r = e.redo.find(r => !r.done); if (!r) break;
       r.done = today(); r.result = el.dataset.v;
-      if (el.dataset.v === "miss") e.redo.push({ due: addDays(today(), 3), done: null, result: null });
-      await Store.put("errors", e.id, e); toast(el.dataset.v === "ok" ? "Marked done" : "Rescheduled in 3 days"); render(); break;
+      const msg = scheduleNextRedo(e, el.dataset.v === "ok");
+      await Store.put("errors", e.id, e); toast(msg); render(); break;
     }
     case "efilter": S.ui.errFilter = el.dataset.v; if (route() !== "errors") location.hash = "#errors"; else render(); break;
     case "togglesol": S.ui.openSol[el.dataset.id] = !S.ui.openSol[el.dataset.id]; render(); break;
@@ -839,6 +911,7 @@ async function boot() {
       get("data/answer_keys.json"), get("data/question_tags.json"), get("data/topics.json"), get("data/paper_links.json"),
       get("data/generated_questions.json").catch(() => ({ questions: [] })),
     ]);
+    S.qpages = (await get("data/question_pages.json").catch(() => ({ papers: {} }))).papers;
     for (const [id, k] of Object.entries(keys.keys)) S.keys[id] = k.split("");
     for (const [id, qs] of Object.entries(tags.papers)) S.tags[id] = qs;
     for (const t of topics.topics) S.topics[t.code] = t;

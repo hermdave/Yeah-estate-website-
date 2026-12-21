@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from serve import HEAD  # noqa: E402  (same skeleton as the local server)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DATA_FILES = ["answer_keys.json", "question_tags.json", "topics.json", "paper_links.json", "generated_questions.json"]
+DATA_FILES = ["answer_keys.json", "question_tags.json", "topics.json", "paper_links.json", "generated_questions.json", "question_pages.json"]
 
 
 def main():

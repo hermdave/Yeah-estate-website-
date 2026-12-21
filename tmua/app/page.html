@@ -193,6 +193,9 @@ body.wide main { max-width: 1240px; }
 .withpdf .fullsheet { display: none; }
 .withpdf.showsheet .fullsheet { display: flex; }
 .addpdf { color: var(--accent); cursor: pointer; }
+.qcrop { background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; min-height: 60px; padding: 4px 0; }
+.qcrop canvas { width: 100%; height: auto; display: block; }
+.qcrop > .small { padding: 10px; color: #555; }
 @media (min-width: 1000px) {
   .withpdf { grid-template-columns: minmax(0, 1fr) 400px; align-items: start; }
   .withpdf .pdfcol { position: sticky; top: 130px; }
