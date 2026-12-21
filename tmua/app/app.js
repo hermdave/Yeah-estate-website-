@@ -460,6 +460,10 @@ function render() {
   mountViewer();
   mountCrops();
 }
+/* Generated-question text: escaped, then **bold** and *italic*; line breaks kept by CSS. */
+function qtext(t) {
+  return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>");
+}
 function typeset(el) {
   if (window.renderMathInElement) {
     try { window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false }); } catch { /* leave raw TeX */ }
@@ -589,13 +593,13 @@ function viewSession() {
   }
   const i = s.cur, q = S.bankById[s.qids[i]];
   const nav = s.qids.map((id, j) => `<button class="${s.answers[j] ? "ans" : ""} ${j === i ? "cur" : ""} ${s.flags[j] ? "fl" : ""}" data-act="pnav" data-q="${j}">${j + 1}</button>`).join("");
-  const opts = q ? Object.entries(q.options).map(([L, txt]) => `<button class="opt ${s.answers[i] === L ? "on" : ""}" data-act="popt" data-l="${L}"><span class="l">${L}</span><span class="x">${esc(txt)}</span></button>`).join("") : "";
+  const opts = q ? Object.entries(q.options).map(([L, txt]) => `<button class="opt ${s.answers[i] === L ? "on" : ""}" data-act="popt" data-l="${L}"><span class="l">${L}</span><span class="x">${qtext(txt)}</span></button>`).join("") : "";
   return `<h2>Practice set · ${s.qids.length} questions</h2>${head}
     <div class="qnav">${nav}</div>
     <article class="card qcard stack">
       <div class="spread"><span class="label">Question ${i + 1} · ${esc(topicShort(q?.topic))}</span>
         <button class="flag ${s.flags[i] ? "on" : ""}" style="width:44px" data-act="flag" data-q="${i}" title="Guessed / skipped">⚑</button></div>
-      <div class="stem">${q ? esc(q.stem) : "This question is no longer in the bank."}</div>
+      <div class="stem">${q ? qtext(q.stem) : "This question is no longer in the bank."}</div>
       <div class="opts">${opts}</div>
       <div class="row"><button class="btn" data-act="pnav" data-q="${Math.max(0, i - 1)}" ${i === 0 ? "disabled" : ""}>Previous</button>
         <button class="btn" data-act="pnav" data-q="${Math.min(s.qids.length - 1, i + 1)}" ${i === s.qids.length - 1 ? "disabled" : ""}>Next</button></div>
@@ -631,8 +635,8 @@ function viewAttempt(id) {
     practice = `<section class="card stack"><h2>Solutions</h2>${a.qids.map((gid, i) => {
       const q = S.bankById[gid]; if (!q) return "";
       return `<div class="item"><div class="spread"><b>Q${i + 1}</b><span class="small muted">${esc(topicShort(q.topic))} · difficulty ${q.difficulty}</span></div>
-        <div class="stem">${esc(q.stem)}</div><div class="small">Your answer: <b>${a.answers[i] || "–"}</b> · Correct: <b>${q.answer}</b> (${esc(q.options[q.answer])})</div>
-        <div class="solution">${esc(q.solution)}</div></div>`;
+        <div class="stem">${qtext(q.stem)}</div><div class="small">Your answer: <b>${a.answers[i] || "–"}</b> · Correct: <b>${q.answer}</b> (${qtext(q.options[q.answer])})</div>
+        <div class="solution">${qtext(q.solution)}</div></div>`;
     }).join("")}</section>`;
   }
   return `<div class="spread"><h2>${title}</h2><span class="small muted">${fmtDay(a.date)} · ${a.mode}</span></div>
@@ -662,7 +666,7 @@ function errorItem(e, compact) {
     ${e.src === "official" && open ? officialQuestion(e.paper, e.q) : ""}
     <div class="row">${e.src === "official" ? `<button class="btn" data-act="togglesol" data-id="${e.id}">${open ? "Hide question" : "Show question"}</button>` + pdfA(e.paper, "worked", "Worked", "btn") : gq ? `<button class="btn" data-act="togglesol" data-id="${e.id}">${open ? "Hide question" : "Show question"}</button>` : ""}
       ${isDue ? `<button class="btn primary" data-act="redo" data-id="${e.id}" data-v="ok">Got it</button><button class="btn" data-act="redo" data-id="${e.id}" data-v="miss">Missed again</button>` : ""}</div>
-    ${open && gq ? `<div class="stack"><div class="stem">${esc(gq.stem)}</div><div class="small">${Object.entries(gq.options).map(([L, t]) => `<b>${L}</b> ${esc(t)}`).join(" &nbsp; ")}</div><details><summary class="small">Answer and solution</summary><div class="solution"><b>${gq.answer}</b>. ${esc(gq.solution)}</div></details></div>` : ""}`}
+    ${open && gq ? `<div class="stack"><div class="stem">${qtext(gq.stem)}</div><div class="small">${Object.entries(gq.options).map(([L, t]) => `<b>${L}</b> ${qtext(t)}`).join(" &nbsp; ")}</div><details><summary class="small">Answer and solution</summary><div class="solution"><b>${gq.answer}</b>. ${qtext(gq.solution)}</div></details></div>` : ""}`}
   </div>`;
 }
 

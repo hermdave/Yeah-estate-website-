@@ -1,1 +1,263 @@
-{"_note":"Original practice questions written and verified by Claude (see CLAUDE.md). Not official TMUA questions.","questions":[]}
+{
+ "_note": "Original practice questions written and verified by Claude (see CLAUDE.md). Not official TMUA questions.",
+ "questions": [
+  {
+   "id": "g0001",
+   "topic": "QUA",
+   "paper": 1,
+   "difficulty": 1,
+   "stem": "For how many integer values of $k$ does the equation $2x^2 + kx + 8 = 0$ have **no** real roots?",
+   "options": {
+    "A": "$7$",
+    "B": "$8$",
+    "C": "$11$",
+    "D": "$14$",
+    "E": "$15$",
+    "F": "$17$"
+   },
+   "answer": "E",
+   "solution": "No real roots means $b^2 - 4ac < 0$: $k^2 - 4(2)(8) < 0$, so $k^2 < 64$ and $-8 < k < 8$. The integers $-7, \\dots, 7$ number $15$ (don't forget $0$).",
+   "distractors": {
+    "A": "used $k^2 < ac = 16$ (dropped the 4 in $4ac$), giving $-4<k<4$",
+    "B": "counted only $k = 0, 1, \\dots, 7$ (forgot negative $k$)",
+    "C": "used $a = 1$: $k^2 < 32$, giving $-5 \\le k \\le 5$",
+    "D": "counted $\\pm1, \\dots, \\pm7$ but left out $k = 0$",
+    "F": "used $\\le$: included $k = \\pm 8$, where there is a repeated root"
+   },
+   "technique": "Discriminant negative gives a strict inequality in k; count the integers carefully",
+   "created": "2026-12-21"
+  },
+  {
+   "id": "g0002",
+   "topic": "QUA",
+   "paper": 1,
+   "difficulty": 2,
+   "stem": "The curve $y = x^2 + px + q$ has its vertex at $(3, -4)$.\n\nExactly one of the statements below is **false**. Which one?",
+   "options": {
+    "A": "$p = -6$",
+    "B": "$q = 5$",
+    "C": "The line $y = -4$ meets the curve at two distinct points.",
+    "D": "The curve meets the $y$-axis at $(0, 5)$.",
+    "E": "$y < 0$ for exactly three integer values of $x$.",
+    "F": "The two roots of $x^2 + px + q = 0$ differ by $4$."
+   },
+   "answer": "C",
+   "solution": "Vertex form: $y = (x-3)^2 - 4 = x^2 - 6x + 5$, so $p=-6$, $q=5$, the $y$-intercept is $5$ and the roots are $1$ and $5$ (difference $4$). $y<0$ for $1<x<5$: integers $2, 3, 4$. The line $y=-4$ is the horizontal line through the vertex, so it **touches** the curve at one point only: C is false.",
+   "distractors": {
+    "A": "true; chosen by someone who expanded $(x-3)^2$ as $x^2 - 3x + 9$",
+    "B": "true; chosen by someone who took $q = (-3)^2 = 9$ and forgot the $-4$",
+    "D": "true; misread the question as 'which is true'",
+    "E": "true; counted the roots $1$ and $5$ as well, getting five values",
+    "F": "true; confused 'differ by' with the sum of roots, $6$"
+   },
+   "technique": "Write in vertex form first; a horizontal line through the vertex is a tangent",
+   "created": "2026-12-21"
+  },
+  {
+   "id": "g0003",
+   "topic": "QUA",
+   "paper": 1,
+   "difficulty": 2,
+   "stem": "What is the minimum value of $$(x^2 - 2x)^2 + 4(x^2 - 2x) + 1$$ for real $x$?",
+   "options": {
+    "A": "$-5$",
+    "B": "$-3$",
+    "C": "$-2$",
+    "D": "$1$",
+    "E": "$6$"
+   },
+   "answer": "C",
+   "solution": "Let $u = x^2 - 2x = (x-1)^2 - 1$, so $u \\ge -1$. The expression is $u^2 + 4u + 1 = (u+2)^2 - 3$, whose vertex $u = -2$ is **not allowed**. On $u \\ge -1$ it is increasing, so the minimum is at $u = -1$ (i.e. $x = 1$): $1 - 4 + 1 = -2$.",
+   "distractors": {
+    "A": "completed the square as $(u+2)^2 - 5$ and ignored the range of $u$",
+    "B": "took the vertex value $-3$ without checking that $u = -2$ is possible",
+    "D": "substituted $x = 0$ (so $u = 0$) and stopped",
+    "E": "took the smallest value of $x^2 - 2x$ to be $+1$"
+   },
+   "technique": "Substitute u for the repeated expression, but find the range of u before minimising",
+   "created": "2026-12-21"
+  },
+  {
+   "id": "g0004",
+   "topic": "QUA",
+   "paper": 1,
+   "difficulty": 3,
+   "stem": "The equation $$x^2 - (k+1)x + k + 4 = 0$$ has two distinct **positive** real roots. Which of the following describes exactly the possible values of $k$?",
+   "options": {
+    "A": "$k < -3$ or $k > 5$",
+    "B": "$-3 < k < 5$",
+    "C": "$-4 < k < -3$ or $k > 5$",
+    "D": "$k \\ge 5$",
+    "E": "$k > 5$",
+    "F": "$k > -1$"
+   },
+   "answer": "E",
+   "solution": "Need three things. Distinct real roots: $(k+1)^2 - 4(k+4) > 0 \\iff k^2 - 2k - 15 > 0 \\iff (k-5)(k+3) > 0$, so $k<-3$ or $k>5$. Both positive needs sum $k + 1 > 0$ and product $k + 4 > 0$, i.e. $k > -1$. Combined: $k > 5$.",
+   "distractors": {
+    "A": "used only the discriminant condition",
+    "B": "solved $(k-5)(k+3) > 0$ the wrong way round",
+    "C": "used the discriminant and the product, but not the sum of the roots",
+    "D": "used $\\ge$: at $k = 5$ the root is repeated",
+    "F": "used only the sum of the roots"
+   },
+   "technique": "Two positive roots: discriminant > 0, sum > 0 and product > 0, all together",
+   "created": "2026-12-21"
+  },
+  {
+   "id": "g0005",
+   "topic": "QNT",
+   "paper": 2,
+   "difficulty": 1,
+   "stem": "Consider the statement:\n\n*Every student in the class owns a bicycle or a scooter.*\n\nWhich statement below is true exactly when this statement is false?",
+   "options": {
+    "A": "Every student in the class owns neither a bicycle nor a scooter.",
+    "B": "Some student in the class owns neither a bicycle nor a scooter.",
+    "C": "Some student in the class does not own a bicycle or does not own a scooter.",
+    "D": "Some student in the class owns a bicycle and a scooter.",
+    "E": "Some student in the class does not own a bicycle.",
+    "F": "Every student in the class does not own a bicycle or does not own a scooter."
+   },
+   "answer": "B",
+   "solution": "'For every student, (bicycle or scooter)' negates to 'for some student, not (bicycle or scooter)', and not (P or Q) is (not P) and (not Q): some student owns **neither**.",
+   "distractors": {
+    "A": "negated the inside but kept 'every'",
+    "C": "changed 'every' to 'some' but negated 'or' as 'or' instead of 'and'",
+    "D": "swapped 'or' for 'and' without negating anything",
+    "E": "negated only the first half of the 'or'",
+    "F": "kept 'every' and negated 'or' as 'or'"
+   },
+   "technique": "Negate step by step: every becomes some, then not (P or Q) becomes not P and not Q",
+   "created": "2026-12-21"
+  },
+  {
+   "id": "g0006",
+   "topic": "QNT",
+   "paper": 2,
+   "difficulty": 2,
+   "stem": "In the following statements, $x$ and $y$ are integers.\n\nI: For every $x$ there exists $y$ such that $x + y$ is even.\n\nII: There exists $y$ such that for every $x$, $x + y$ is even.\n\nIII: There exists $x$ such that for every $y$, $xy$ is even.\n\nWhich of these statements are true?",
+   "options": {
+    "A": "none of them",
+    "B": "I only",
+    "C": "II only",
+    "D": "III only",
+    "E": "I and II only",
+    "F": "I and III only",
+    "G": "II and III only",
+    "H": "I, II and III"
+   },
+   "answer": "F",
+   "solution": "I: take $y = x$; then $x + y = 2x$ is even. True. II: one fixed $y$ would have to work for $x$ odd and $x$ even, but $x+y$ and $(x+1)+y$ have different parity. False. III: take $x = 0$ (or any even $x$); then $xy$ is even for every $y$. True.",
+   "distractors": {
+    "A": "thought III needs $xy$ even for every $x$ as well",
+    "B": "rejected III by thinking $x$ must make $xy$ even for odd $x$ too, missing the witness $x = 0$",
+    "C": "confused II with I (did not notice the quantifier order changed)",
+    "D": "thought I fails because $y$ must be chosen before $x$",
+    "E": "treated II as the same statement as I (quantifier order ignored) and rejected III",
+    "G": "swapped the meanings of I and II",
+    "H": "treated II as the same as I: 'there exists y for every x' is much stronger"
+   },
+   "technique": "Order of quantifiers: in 'there exists y for every x', one y must work for all x",
+   "created": "2026-12-21"
+  },
+  {
+   "id": "g0007",
+   "topic": "QNT",
+   "paper": 2,
+   "difficulty": 2,
+   "stem": "A function $f$ is called *bounded below on the positive reals* if there is a real number $M$ such that $f(x) \\ge M$ for all $x > 0$.\n\nWhich one of the following statements means that $f$ is **not** bounded below on the positive reals?",
+   "options": {
+    "A": "There is a real number $M$ such that $f(x) < M$ for all $x > 0$.",
+    "B": "For every real number $M$, $f(x) < M$ for all $x > 0$.",
+    "C": "For every real number $M$ there is some $x > 0$ with $f(x) < M$.",
+    "D": "For every real number $M$ there is some $x \\le 0$ with $f(x) < M$.",
+    "E": "There is some $x > 0$ such that $f(x) < M$ for every real number $M$.",
+    "F": "For every real number $M$ there is some $x > 0$ with $f(x) > M$."
+   },
+   "answer": "C",
+   "solution": "Negate 'there exists $M$, for all $x > 0$, $f(x) \\ge M$' one step at a time: 'for all $M$, there exists $x > 0$, $f(x) < M$'. The condition $x > 0$ says where $x$ ranges, so it is not negated, and the negation of $\\ge$ is $<$.",
+   "distractors": {
+    "A": "negated only the inequality and kept 'there is'",
+    "B": "changed 'there is' to 'for every' but did not change 'for all $x$' to 'some $x$'",
+    "D": "negated the range condition $x > 0$ as well",
+    "E": "swapped the order of the quantifiers",
+    "F": "reversed the inequality to $>$ instead of negating $\\ge$ to $<$ (this says $f$ is unbounded above)"
+   },
+   "technique": "Swap each quantifier, keep the domain condition, negate only the final inequality",
+   "created": "2026-12-21"
+  },
+  {
+   "id": "g0008",
+   "topic": "GEO",
+   "paper": 1,
+   "difficulty": 1,
+   "stem": "Two solid cylinders are mathematically similar. Their volumes are $54\\pi\\text{ cm}^3$ and $16\\pi\\text{ cm}^3$.\n\nThe curved surface area of the larger cylinder is $45\\pi\\text{ cm}^2$. What is the curved surface area of the smaller cylinder, in $\\text{cm}^2$?",
+   "options": {
+    "A": "$\\dfrac{40\\pi}{3}$",
+    "B": "$20\\pi$",
+    "C": "$30\\pi$",
+    "D": "$\\dfrac{135\\pi}{2}$",
+    "E": "$\\dfrac{405\\pi}{4}$"
+   },
+   "answer": "B",
+   "solution": "Volume ratio $54:16 = 27:8$, so the length ratio is $3:2$ and the area ratio is $9:4$. Smaller area $= 45\\pi \\times \\frac{4}{9} = 20\\pi$.",
+   "distractors": {
+    "A": "scaled the area by the volume ratio $8/27$",
+    "C": "scaled the area by the length ratio $2/3$",
+    "D": "scaled by the length ratio the wrong way up, $3/2$",
+    "E": "scaled by the area ratio the wrong way up, $9/4$"
+   },
+   "technique": "Volume ratio cube-rooted gives the length ratio; square it for areas",
+   "created": "2026-12-21"
+  },
+  {
+   "id": "g0009",
+   "topic": "GEO",
+   "paper": 1,
+   "difficulty": 2,
+   "stem": "$ABCD$ is a square of side $6$. The point $E$ lies on $BC$ with $BE = 4$, and the point $F$ lies on $CD$ with $CF = 4$.\n\nWhat is the area of triangle $AEF$?",
+   "options": {
+    "A": "$12$",
+    "B": "$14$",
+    "C": "$16$",
+    "D": "$18$",
+    "E": "$20$",
+    "F": "$26$"
+   },
+   "answer": "B",
+   "solution": "Subtract the three right-angled corner triangles from the square. $ABE$: $\\frac12 \\cdot 6 \\cdot 4 = 12$. $ECF$: $EC = 2$, $CF = 4$, area $4$. $ADF$: $DF = 2$, area $\\frac12 \\cdot 6 \\cdot 2 = 6$. So $36 - 12 - 4 - 6 = 14$.",
+   "distractors": {
+    "A": "assumed the triangle is one third of the square",
+    "C": "measured $BE$ from $C$ instead of $B$ (so $EC = 4$)",
+    "D": "forgot to subtract triangle $ECF$",
+    "E": "forgot to subtract triangle $ADF$",
+    "F": "forgot to subtract triangle $ABE$"
+   },
+   "technique": "Area by subtraction: the square minus the three right-angled corner triangles",
+   "created": "2026-12-21"
+  },
+  {
+   "id": "g0010",
+   "topic": "GEO",
+   "paper": 1,
+   "difficulty": 3,
+   "stem": "A closed container is a right circular cone of height $12$ cm. It stands with its vertex pointing **down**, and it contains water to a depth of $6$ cm.\n\nThe container is turned over so that its vertex points **up**. What is now the depth of the water, in cm?",
+   "options": {
+    "A": "$\\dfrac{3}{2}$",
+    "B": "$6$",
+    "C": "$12 - 6\\sqrt[3]{7}$",
+    "D": "$6\\sqrt[3]{7}$",
+    "E": "$12 - 3\\sqrt{14}$"
+   },
+   "answer": "C",
+   "solution": "The water is a cone similar to the container with scale factor $\\frac12$, so it fills $\\frac18$ of the volume. After turning over, the **air** is a cone at the top filling $\\frac78$ of the volume, so its height is $12\\sqrt[3]{7/8} = 6\\sqrt[3]{7}$. The water depth is $12 - 6\\sqrt[3]{7}$.",
+   "distractors": {
+    "A": "took the depth as $\\frac18$ of the height (volume ratio used as a length ratio)",
+    "B": "assumed the depth stays the same after turning over",
+    "D": "gave the height of the air cone, not the water",
+    "E": "used a square root (area ratio) instead of a cube root"
+   },
+   "technique": "Work with the cone of air at the top: volume ratio, then cube root for the length",
+   "created": "2026-12-21"
+  }
+ ]
+}
