@@ -1,6 +1,6 @@
 # TMUA Study Desk
 
-A study dashboard for the TMUA (sitting **8 January 2027**). The student's main
+A study dashboard for the TMUA (sitting **5 January 2027**). The student's main
 weakness is **speed**: 20 questions in 75 minutes, no calculator, no negative marking.
 
 ## Where things are

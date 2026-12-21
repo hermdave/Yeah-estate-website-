@@ -4,7 +4,7 @@
    original generated questions. */
 "use strict";
 
-const EXAM = new Date(2027, 0, 8);
+const EXAM = new Date(2027, 0, 5);
 const RESERVED = ["2021", "2022", "2023"];           // saved for timed mocks in late December
 const PAPERS = ["specimen", "2016", "2017", "2018", "2019", "2020", "2021", "2022", "2023"]
   .flatMap(y => [`${y}-P1`, `${y}-P2`]);
@@ -481,7 +481,7 @@ function viewToday() {
   const bankWeak = S.bank.filter(q => weak.includes(q.topic)).length;
   const reservedLeft = PAPERS.filter(id => isReserved(id) && paperStatus(id) === "none").length;
   let out = `<section class="card hero">
-      <div><div class="big num">${Math.max(0, daysLeft())}</div><div class="muted small">days to 8 January 2027</div></div>
+      <div><div class="big num">${Math.max(0, daysLeft())}</div><div class="muted small">days to 5 January 2027</div></div>
       <div class="stack small" style="flex:1;min-width:200px">
         <div>${due.length ? `<b>${due.length}</b> question${due.length > 1 ? "s" : ""} due for redo today` : "No redos due today"}</div>
         <div>${reservedLeft} of 6 mock papers (2021–2023) still unopened</div>
@@ -734,7 +734,7 @@ function viewProgress() {
   const remaining = PAPERS.filter(id => paperStatus(id) === "none");
   return `<h2>Progress</h2>
     <section class="grid2">
-      <div class="card"><div class="label">Exam in</div><div class="big num" style="font-family:var(--font-display);font-size:2.4rem;font-weight:700">${Math.max(0, daysLeft())} days</div><div class="small muted">8 January 2027</div></div>
+      <div class="card"><div class="label">Exam in</div><div class="big num" style="font-family:var(--font-display);font-size:2.4rem;font-weight:700">${Math.max(0, daysLeft())} days</div><div class="small muted">5 January 2027</div></div>
       <div class="card"><div class="label">Papers remaining</div><div style="font-family:var(--font-display);font-size:2.4rem;font-weight:700" class="num">${remaining.length}<span class="muted" style="font-size:1.2rem"> / ${PAPERS.length}</span></div>
         <div class="small muted">${remaining.filter(isReserved).length} of them in the mock reserve</div></div>
     </section>
