@@ -73,6 +73,16 @@ const Store = {
   subscribe() {
     const got = { attempts: false, errors: false };
     const timer = setTimeout(() => { if (!got.attempts || !got.errors) { S.loadNote = "Can't reach your saved data yet. It will appear when the connection returns."; render(); } }, 10000);
+    S.db.collection("meta").onSnapshot(snap => {
+      if (snap.metadata.fromCache && !sessionSynced) return;
+      const d = snap.docs.find(x => x.id === "session");
+      adoptRemoteSession(d ? d.data() : null);
+    }, () => {});
+    S.db.collection("pdfs").onSnapshot(snap => {
+      S.cloudPdfs = new Set(snap.docs.map(d => d.data().key));
+      for (const k of S.cloudPdfs) S.pdfKeys.add(k);
+      render();
+    }, () => {});
     for (const coll of ["attempts", "errors"]) {
       S.db.collection(coll).onSnapshot(snap => {
         S[coll] = Object.fromEntries(snap.docs.map(d => [d.id, clone(d.data())]));
@@ -183,7 +193,35 @@ const PdfStore = {
   clear() { return this.tx("readwrite", s => s.clear()); },
   keys() { return this.tx("readonly", s => s.getAllKeys()); },
 };
-S.pdfKeys = new Set();
+S.pdfKeys = new Set(); S.cloudPdfs = new Set(); S.pdfMem = new Map();
+/* On claude.ai the page's own browser storage doesn't survive closing it, so the
+   PDFs the student adds are also kept in the artifact's database, which only the
+   owner can read (rules: read/write admin). Split into ~512 KB base64 chunks:
+   pdfs/<key> = {chunks, size}; pdfchunks/<key>~<i> = {d}. */
+const CloudPdf = {
+  id: key => key.replace(":", "_"),
+  CH: 512 * 1024,
+  async put(key, buf) {
+    const b64 = b64encode(new Uint8Array(buf)), n = Math.ceil(b64.length / this.CH), id = this.id(key);
+    for (let i = 0; i < n; i++) await S.db.doc(`pdfchunks/${id}~${i}`).set({ d: b64.slice(i * this.CH, (i + 1) * this.CH) });
+    await S.db.doc(`pdfs/${id}`).set({ key, chunks: n, size: buf.byteLength, added: Date.now() });
+  },
+  async get(key) {
+    const id = this.id(key), meta = (await S.db.doc(`pdfs/${id}`).get()).data();
+    let b64 = "";
+    for (let i = 0; i < meta.chunks; i++) b64 += (await S.db.doc(`pdfchunks/${id}~${i}`).get()).data().d;
+    return b64decode(b64).buffer;
+  },
+  async clear() {
+    for (const key of [...S.cloudPdfs]) {
+      const id = this.id(key), meta = (await S.db.doc(`pdfs/${id}`).get()).data();
+      await S.db.doc(`pdfs/${id}`).delete();
+      for (let i = 0; i < (meta?.chunks || 0); i++) await S.db.doc(`pdfchunks/${id}~${i}`).delete();
+    }
+  },
+};
+function b64encode(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+function b64decode(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
 const hasPdf = key => S.pdfKeys.has(key) || S.localPdfs;
 const normName = n => n.toLowerCase().replace(/\.pdf$/, "").replace(/\s*\(\d+\)$/, "").replace(/[^a-z0-9]/g, "");
 function matchPdf(name) {
@@ -201,14 +239,27 @@ async function addPdfFiles(files, forKey) {
     const buf = await f.arrayBuffer();
     const head = String.fromCharCode(...new Uint8Array(buf.slice(0, 5)));
     if (!key || head !== "%PDF-") { skipped.push(f.name); continue; }
-    try { await PdfStore.put(key, buf); } catch (e) { toast(`Couldn't save ${f.name} on this device (${e.message || e})`); return; }
-    S.pdfKeys.add(key); ok++;
+    try { await PdfStore.put(key, buf); } catch { /* no device storage (e.g. inside claude.ai): the synced copy below is used */ }
+    if (S.mode === "cloud") {
+      try { toast(`Saving ${f.name}…`); await CloudPdf.put(key, buf); }
+      catch (e) { toast(`Couldn't save ${f.name} (${e.code || e.message || e})`); return; }
+    }
+    S.pdfKeys.add(key); S.pdfMem.set(key, buf.slice(0)); ok++;
     if (Viewer.key === key) Viewer.key = null;
   }
   toast(`${ok} PDF${ok === 1 ? "" : "s"} added${skipped.length ? ` · not recognised: ${skipped.slice(0, 2).join(", ")}${skipped.length > 2 ? "…" : ""}` : ""}`);
 }
 async function loadPdfBytes(key) {
-  if (S.pdfKeys.has(key)) return PdfStore.get(key);
+  if (S.pdfMem.has(key)) return S.pdfMem.get(key).slice(0);
+  if (S.pdfKeys.has(key)) {
+    let buf = await PdfStore.get(key).catch(() => null);
+    if (!buf && S.mode === "cloud" && S.cloudPdfs.has(key)) {
+      buf = await CloudPdf.get(key);
+      PdfStore.put(key, buf.slice(0)).catch(() => {});   // cache on this device when it can
+    }
+    if (buf) { S.pdfMem.set(key, buf.slice(0)); return buf; }
+    throw new Error("this PDF isn't on this device; add it again");
+  }
   const [id, kind] = key.split(":");
   const r = await fetch(`papers/${S.links[id][kind]}`); if (!r.ok) throw new Error("not in papers/");
   return r.arrayBuffer();
@@ -356,7 +407,34 @@ function viewPdf(r) {
 
 /* ---------- sessions (timed paper, untimed entry, practice) ---------- */
 let session = lsGet("tmua.session", null);
-const saveSession = () => lsSet("tmua.session", session);
+/* The open session is kept in localStorage and, on claude.ai, also in the db
+   (meta/session) so a paused or half-done paper survives closing the page. */
+let sessionAt = lsGet("tmua.sessionAt", 0), sessionWriting = false, sessionDirty = false;
+function saveSession() {
+  sessionAt = Date.now();
+  lsSet("tmua.session", session); lsSet("tmua.sessionAt", sessionAt);
+  if (S.mode === "cloud") pushSession();
+}
+async function pushSession() {
+  if (sessionWriting) { sessionDirty = true; return; }
+  sessionWriting = true;
+  try {
+    do { sessionDirty = false; await S.db.doc("meta/session").set({ s: session ? JSON.stringify(session) : null, at: sessionAt }); } while (sessionDirty);
+  } catch { /* kept locally; the next save retries */ }
+  sessionWriting = false;
+}
+let sessionSynced = false;
+function adoptRemoteSession(d) {
+  const at = d?.at || 0;
+  if (at > sessionAt) {
+    session = d.s ? JSON.parse(d.s) : null; sessionAt = at;
+    lsSet("tmua.session", session); lsSet("tmua.sessionAt", sessionAt);
+    if (session && session.mode === "timed" && remaining() <= 0) { finishSession(); return; }
+    if (!session && route() === "session") { location.hash = "#today"; return; }
+    render();
+  } else if (!sessionSynced && at < sessionAt) pushSession();   // this device has newer work
+  sessionSynced = true;
+}
 function startSession(opts) {
   const n = opts.kind === "paper" ? 20 : opts.qids.length;
   session = {
@@ -527,8 +605,8 @@ function pdfSection() {
   if (S.localPdfs) return `<p class="small muted">PDFs open in the app from your local papers folder.</p>`;
   const n = PAPERS.filter(id => S.pdfKeys.has(`${id}:paper`)).length, w = PAPERS.filter(id => S.pdfKeys.has(`${id}:worked`)).length;
   return `<section class="card stack"><h2>See the papers in the app</h2>
-    <p class="small" style="margin:0">Download the official PDFs once (open a <b>Paper ↗</b> link, then Share → <b>Save to Files</b>), then add them here. They're kept on this device only and show next to the answer sheet in timed papers. Keep the official file names so each one is matched to its paper.</p>
-    <div class="row">${pdfPicker("Add PDFs", null, "btn primary")}<span class="small muted">${n}/${PAPERS.length} papers · ${w}/${PAPERS.length} worked answers on this device</span>
+    <p class="small" style="margin:0">Download the official PDFs once (open a <b>Paper ↗</b> link, then Share → <b>Save to Files</b>), then add them here. ${S.mode === "cloud" ? "They're saved with your synced data, which only you can open, so you add each one once." : "They're kept on this device only."} They show next to the answer sheet in timed papers and in the error log. Keep the official file names so each one is matched to its paper.</p>
+    <div class="row">${pdfPicker("Add PDFs", null, "btn primary")}<span class="small muted">${n}/${PAPERS.length} papers · ${w}/${PAPERS.length} worked answers added</span>
       ${S.pdfKeys.size ? `<button class="btn ghost" data-act="pdfclear">${S.armed === "pdfclear" ? "Tap again to remove" : "Remove from device"}</button>` : ""}</div></section>`;
 }
 function paperCard(id) {
@@ -835,7 +913,7 @@ document.addEventListener("click", async ev => {
     case "popt": answerAndAdvance(session.cur, el.dataset.l); render(); break;
     case "pause": pause(); render(); break;
     case "fullsheet": S.ui.fullSheet = !S.ui.fullSheet; render(); break;
-    case "pdfclear": if (S.armed === "pdfclear") { S.armed = null; await PdfStore.clear(); S.pdfKeys.clear(); Viewer.key = null; toast("PDFs removed from this device"); render(); } else arm("pdfclear"); break;
+    case "pdfclear": if (S.armed === "pdfclear") { S.armed = null; await PdfStore.clear().catch(() => {}); if (S.mode === "cloud") await CloudPdf.clear(); S.pdfKeys.clear(); S.pdfMem.clear(); Viewer.key = null; toast("PDFs removed"); render(); } else arm("pdfclear"); break;
     case "resume": resume(); render(); break;
     case "finish": if (S.armed === "finish") { S.armed = null; await finishSession(); } else arm("finish"); break;
     case "abandon": if (S.armed === "abandon") { S.armed = null; session = null; saveSession(); location.hash = "#today"; toast("Session discarded"); } else arm("abandon"); break;
