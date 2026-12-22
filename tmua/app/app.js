@@ -196,15 +196,25 @@ const PdfStore = {
 S.pdfKeys = new Set(); S.cloudPdfs = new Set(); S.pdfMem = new Map();
 /* On claude.ai the page's own browser storage doesn't survive closing it, so the
    PDFs the student adds are also kept in the artifact's database, which only the
-   owner can read (rules: read/write admin). Split into ~512 KB base64 chunks:
+   owner can read (rules: read/write admin). Split into 200 KB base64 chunks
+   (a document may be at most 256 KiB):
    pdfs/<key> = {chunks, size}; pdfchunks/<key>~<i> = {d}. */
 const CloudPdf = {
   id: key => key.replace(":", "_"),
-  CH: 512 * 1024,
+  CH: 200 * 1000,
   async put(key, buf) {
     const b64 = b64encode(new Uint8Array(buf)), n = Math.ceil(b64.length / this.CH), id = this.id(key);
-    for (let i = 0; i < n; i++) await S.db.doc(`pdfchunks/${id}~${i}`).set({ d: b64.slice(i * this.CH, (i + 1) * this.CH) });
-    await S.db.doc(`pdfs/${id}`).set({ key, chunks: n, size: buf.byteLength, added: Date.now() });
+    for (let i = 0; i < n; i++) await this.write(`pdfchunks/${id}~${i}`, { d: b64.slice(i * this.CH, (i + 1) * this.CH) });
+    await this.write(`pdfs/${id}`, { key, chunks: n, size: buf.byteLength, added: Date.now() });
+  },
+  async write(path, data) {  // retry briefly when writing many chunks hits the rate limit
+    for (let t = 0; ; t++) {
+      try { return await S.db.doc(path).set(data); }
+      catch (e) {
+        if (t >= 5 || !["resource-exhausted", "unavailable", "deadline-exceeded", "aborted"].includes(e && e.code)) throw e;
+        await new Promise(r => setTimeout(r, 800 * 2 ** t));
+      }
+    }
   },
   async get(key) {
     const id = this.id(key), meta = (await S.db.doc(`pdfs/${id}`).get()).data();
